@@ -1,0 +1,123 @@
+// The tools and the timer in a real session worker. Time passes by moving `Date.now` while the worker is stopped.
+import assert from "node:assert/strict";
+import { after, afterEach, before, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import {
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const TOOLS = "tools.beowulf__schedule__tools__";
+const MIN = 60_000;
+const realNow = Date.now;
+
+let server: TestServer;
+let h: TestHarness;
+let got: string[] = [];
+
+before(async () => {
+	server = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	h = await testHarness(server, { plugins: [ROOT] }, context);
+});
+afterEach(() => {
+	got = [];
+});
+after(async () => {
+	Date.now = realNow;
+	await h?.close(context);
+	await server?.close(context);
+});
+
+/** Runs `code` as the agent's script and gives its value. */
+async function script<T>(code: string): Promise<T> {
+	h.respond([
+		fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+		fauxAssistantMessage("ok"),
+	]);
+	await h.ask("go", context);
+	const { text, isError } = h.results().at(-1)!;
+	assert.equal(isError, false, text);
+	return JSON.parse(text.slice(text.search(/[[{]/)));
+}
+
+const list = () => script<{ id: string; fires: number }[]>(`return await ${TOOLS}list({})`);
+
+const lastUser = (messages: readonly Message[]) => JSON.stringify(messages.findLast(({ role }) => role === "user"));
+
+/** Stops the worker, lets `minutes` pass, starts it again, and gives a due delivery the time to run. */
+async function later(minutes: number): Promise<void> {
+	h.respond(
+		Array.from({ length: 4 }, () => ({ messages }: { messages: readonly Message[] }) => {
+			got.push(lastUser(messages));
+			return fauxAssistantMessage("done");
+		}) as never,
+	);
+	const now = Date.now;
+	Date.now = () => now() + minutes * MIN;
+	await h.restart(context);
+	await h.harness(context);
+	await new Promise((resolve) => setTimeout(resolve, 700));
+}
+
+it("delivers a one-time reminder once, though it came due while the worker was off", async () => {
+	const { id } = await script<{ id: string }>(
+		`return await ${TOOLS}create({ in: "30m", prompt: "check the deploy" })`,
+	);
+	await later(10);
+	assert.deepEqual(got, []);
+	await later(25);
+	assert.equal(got.length, 1);
+	assert.match(got[0]!, new RegExp(`\\[scheduled ${id}\\] check the deploy`));
+	assert.match(got[0]!, /plugin/);
+	got = [];
+	await later(60);
+	assert.deepEqual(got, []);
+	assert.deepEqual(await list(), []);
+});
+
+it("repeats up to maxIterations, missed slots delivered once", async () => {
+	await script(`return await ${TOOLS}create({ every: "10m", maxIterations: 2, prompt: "tick" })`);
+	await later(45);
+	assert.equal(got.length, 1);
+	assert.match(got[0]!, / 1\/2\] tick/);
+	assert.equal((await list())[0]?.fires, 1);
+	await later(10);
+	assert.match(got.at(-1)!, / 2\/2\] tick/);
+	assert.deepEqual(await list(), []);
+});
+
+it("drops a cancelOnMessage reminder once a person writes, and keeps it otherwise", async () => {
+	await script(`return await ${TOOLS}create({ in: "10m", cancelOnMessage: true, prompt: "still there?" })`);
+	await later(11);
+	assert.equal(got.length, 1);
+	got = [];
+	await script(`return await ${TOOLS}create({ in: "10m", cancelOnMessage: true, prompt: "still there?" })`);
+	h.respond([fauxAssistantMessage("hi")]);
+	await h.ask("I am here", context);
+	await later(11);
+	assert.deepEqual(got, []);
+	assert.deepEqual(await list(), []);
+});
+
+it("cancels, and ends the timer at once", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ in: "1h", prompt: "x" })`);
+	const open = await h.harness(context);
+	assert.notEqual(open.durable.wake().at, undefined);
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+	assert.equal(open.durable.wake().at, undefined);
+	await later(61);
+	assert.deepEqual(got, []);
+});
+
+it("refuses a bad request with what is wrong", async () => {
+	const { error } = await script<{ error: string }>(
+		`try { await ${TOOLS}create({ in: "5s", prompt: "x" }) } catch (error) { return { error: String(error) } }`,
+	);
+	assert.match(error, /not a duration from 1m to 366d/);
+});

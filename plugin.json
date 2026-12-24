@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "beowulf.schedule",
+	"version": "0.1.0",
+	"title": "Schedule",
+	"description": "Reminders and repeating prompts: the agent gets a prompt back later, once or on a schedule, also after a restart.",
+	"icon": "history",
+	"requires": ["pi.harness"]
+}
