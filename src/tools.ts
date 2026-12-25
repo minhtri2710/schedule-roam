@@ -17,7 +17,11 @@ const Row = obj({
 });
 
 const cadence = ({ cron, tz, every }: Schedule) =>
-	cron !== undefined ? `cron ${cron} (${tz})` : every !== undefined ? `every ${every / 60_000}m` : "once";
+	cron !== undefined
+		? `cron ${cron} (${tz})`
+		: every !== undefined
+			? `every ${Number((every / 60_000).toFixed(2))}m`
+			: "once";
 
 export function scheduleTools() {
 	return [create(), list(), cancel()];

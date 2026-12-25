@@ -126,6 +126,13 @@ it("cancels, and ends the timer at once", async () => {
 	assert.deepEqual(got, []);
 });
 
+it("lists an interval that is no whole number of minutes readably", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ every: "100s", prompt: "x" })`);
+	const [row] = await script<{ repeats: string }[]>(`return await ${TOOLS}list({})`);
+	assert.equal(row?.repeats, "every 1.67m");
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+});
+
 it("refuses a bad request with what is wrong", async () => {
 	const { error } = await script<{ error: string }>(
 		`try { await ${TOOLS}create({ in: "5s", prompt: "x" }) } catch (error) { return { error: String(error) } }`,
