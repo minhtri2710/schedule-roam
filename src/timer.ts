@@ -1,6 +1,6 @@
 // A schedule is a Durable task asleep until its next slot, beside its row in the conversation's document. It sends its
 // prompt and moves on in one commit, so a restart neither loses a delivery nor sends one twice.
-import { obj } from "@earendil-works/pi-roam/v1";
+import { type Context, obj } from "@earendil-works/pi-roam/v1";
 import { inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type ConversationId,
@@ -8,6 +8,7 @@ import {
 	defineSignal,
 	defineTask,
 	type EntryId,
+	type Harness,
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -104,6 +105,22 @@ async function personWrote(tx: Tx, conversation: ConversationId, after: EntryId 
 		if (page.items.some((entry) => entry.id !== after && inputAuthor(entry)?.kind === "person")) return true;
 		if (page.next === undefined) return false;
 		page = await tx.scanEntries(query, SCAN_PAGE, page.next);
+	}
+}
+
+/** Takes off each `cancelOnMessage` schedule of `conversation` a person wrote after, ahead of its slot. */
+export async function dropAnswered(
+	durable: Pick<Harness, "commit" | "snapshot">,
+	conversation: ConversationId,
+	context: Context,
+): Promise<void> {
+	const doc = await durable.snapshot(Schedules, conversation, context);
+	for (const { id, cancelOnMessage, after } of doc?.schedules ?? []) {
+		if (!cancelOnMessage) continue;
+		// One commit each: after a signal, a commit reads no more tasks.
+		await durable.commit(async (tx) => {
+			if (await personWrote(tx, conversation, after)) await removeSchedule(tx, conversation, id);
+		}, context);
 	}
 }
 

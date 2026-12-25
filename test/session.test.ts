@@ -105,6 +105,17 @@ it("drops a cancelOnMessage reminder once a person writes, and keeps it otherwis
 	assert.deepEqual(await list(), []);
 });
 
+it("drops cancelOnMessage reminders as soon as a person writes, not only when they come due", async () => {
+	const one = `${TOOLS}create({ in: "10m", cancelOnMessage: true, prompt: "still there?" })`;
+	await script(`await ${one}; return await ${one}`);
+	const open = await h.harness(context);
+	assert.notEqual(open.durable.wake().at, undefined);
+	h.respond([fauxAssistantMessage("hi")]);
+	await h.ask("I am here", context);
+	assert.equal(open.durable.wake().at, undefined);
+	assert.deepEqual(await list(), []);
+});
+
 it("cancels, and ends the timer at once", async () => {
 	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ in: "1h", prompt: "x" })`);
 	const open = await h.harness(context);
