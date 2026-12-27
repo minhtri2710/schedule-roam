@@ -139,3 +139,20 @@ it("refuses a bad request with what is wrong", async () => {
 	);
 	assert.match(error, /not a duration from 1m to 366d/);
 });
+
+it("refuses a cron expression, duration, zone or id of any length", async () => {
+	const long = '"0,".repeat(1000) + "0"';
+	for (const args of [
+		`create({ cron: ${long} + " * * * *", prompt: "x" })`,
+		`create({ cron: "0 * * * *", tz: ${long}, prompt: "x" })`,
+		`create({ in: ${long}, prompt: "x" })`,
+		`create({ every: ${long}, prompt: "x" })`,
+		`cancel({ id: ${long} })`,
+	]) {
+		const [refused] = await script<string[]>(
+			`return await ${TOOLS}${args}.then(() => ["made"], (error) => [String(error)])`,
+		);
+		assert.match(refused!, /Validation failed/, args);
+	}
+	assert.deepEqual(await list(), []);
+});

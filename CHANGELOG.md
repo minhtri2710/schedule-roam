@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: `create` and `cancel` took a cron expression, duration, time zone or id of any length; one of megabytes held up
+  the session and was kept whole.
 - Fixed: a `cancelOnMessage` reminder a person already answered stayed listed, counted toward the limit and kept the
   worker running until it came due.
 - Fixed: `list` gave an interval such as 100s as `every 1.6666666666666667m`; now `every 1.67m`.

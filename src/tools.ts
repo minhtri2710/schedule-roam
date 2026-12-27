@@ -5,6 +5,9 @@ import { DURATION_RANGE, planSchedule } from "./plan.ts";
 import { addSchedule, MAX_SCHEDULES, removeSchedule, type Schedule, Schedules } from "./timer.ts";
 
 const MAX_PROMPT = 8_000;
+/** Room for every value of each cron field written out. */
+const MAX_CRON = 500;
+const MAX_WORD = 100;
 
 const Row = obj({
 	id: str(),
@@ -40,10 +43,12 @@ function create() {
 				str({ min: 1, max: MAX_PROMPT }),
 				"The message to get, saying all you need to know by then.",
 			),
-			in: opt(described(str(), `Once, after this long: 30m, 2h, 1d (${DURATION_RANGE}).`)),
-			every: opt(described(str(), `Repeatedly at this interval: 30m, 2h, 1d (${DURATION_RANGE}).`)),
-			cron: opt(described(str(), "Five fields, minute hour day-of-month month day-of-week: 0 9 * * 1-5.")),
-			tz: opt(described(str(), "With cron: its IANA time zone, Europe/Berlin; else the server's.")),
+			in: opt(described(str({ max: MAX_WORD }), `Once, after this long: 30m, 2h, 1d (${DURATION_RANGE}).`)),
+			every: opt(described(str({ max: MAX_WORD }), `Repeatedly at this interval: 30m, 2h, 1d (${DURATION_RANGE}).`)),
+			cron: opt(
+				described(str({ max: MAX_CRON }), "Five fields, minute hour day-of-month month day-of-week: 0 9 * * 1-5."),
+			),
+			tz: opt(described(str({ max: MAX_WORD }), "With cron: its IANA time zone, Europe/Berlin; else the server's.")),
 			maxIterations: opt(described(int({ min: 1 }), "With every or cron: stop after this many deliveries.")),
 			cancelOnMessage: opt(described(bool(), "With in: drop it if a person writes here first.")),
 		}),
@@ -89,7 +94,7 @@ function cancel() {
 		name: agentTool(ScheduleTools.name, "cancel"),
 		scope: "main",
 		description: "Cancels a schedule of this conversation. A delivery already sent still arrives.",
-		parameters: obj({ id: described(str(), "Its id, from create or list.") }),
+		parameters: obj({ id: described(str({ max: MAX_WORD }), "Its id, from create or list.") }),
 		structuredOutputSchema: obj({ cancelled: str() }),
 		execute: async ({ id }, api, context) => {
 			if (!(await api.commit((tx) => removeSchedule(tx, api.conversationId, id), context)))
