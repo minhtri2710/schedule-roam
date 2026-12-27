@@ -1,11 +1,21 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { CheckRow, HistoryIcon } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
+import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { SCHEDULE_SWITCHES, ScheduleTools } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { SchedulesPane, SchedulesView } from "./schedules.tsx";
 
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
+	self.contribute(SessionParts, [
+		sidePart({
+			token: SchedulesPane,
+			title: messages.message("kindTitle"),
+			icon: HistoryIcon,
+			component: SchedulesView,
+		}),
+	]);
 	switchesPage(self, ScheduleTools, {
 		makeRow: CheckRow,
 		title: messages.message("kindTitle"),

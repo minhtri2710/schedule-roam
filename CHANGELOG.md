@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Added: a list of a session's schedules for people, under + and Schedule, with Cancel.
 - Fixed: `create` and `cancel` took a cron expression, duration, time zone or id of any length; one of megabytes held up
   the session and was kept whole.
 - Fixed: a `cancelOnMessage` reminder a person already answered stayed listed, counted toward the limit and kept the

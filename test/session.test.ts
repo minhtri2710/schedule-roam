@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import {
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -11,6 +11,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
+import { SessionSchedules } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TOOLS = "tools.beowulf__schedule__tools__";
@@ -155,4 +156,25 @@ it("refuses a cron expression, duration, zone or id of any length", async () => 
 		assert.match(refused!, /Validation failed/, args);
 	}
 	assert.deepEqual(await list(), []);
+});
+
+it("shows people the session's schedules as they change, and cancels one", async () => {
+	await h.host.root(async (ctx) => {
+		const shown = await ctx.get(SessionSchedules, { session: h.session });
+		assert.deepEqual(await until(shown.schedules!, () => true, ctx), []);
+		const { id } = await script<{ id: string }>(
+			`return await ${TOOLS}create({ cron: "0 9 * * *", tz: "UTC", maxIterations: 3, prompt: "look" })`,
+		);
+		const [row] = await until(shown.schedules!, (rows) => rows.length === 1, ctx);
+		assert.deepEqual(
+			{ ...row, nextAt: 0 },
+			{ id, prompt: "look", nextAt: 0, fires: 0, cron: "0 9 * * *", tz: "UTC", maxIterations: 3 },
+		);
+		await shown.cancel!({ id }, ctx);
+		await until(shown.schedules!, (rows) => rows.length === 0, ctx);
+		await shown.cancel!({ id }, ctx);
+	}, context);
+	assert.deepEqual(await list(), []);
+	await later(1500);
+	assert.deepEqual(got, []);
 });

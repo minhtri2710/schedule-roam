@@ -10,6 +10,12 @@ A Pi Roam version of [pi-schedule](https://github.com/minhtri2710/pi-schedule).
 The tools `create`, `list` and `cancel`, behind code mode in `beowulf__schedule__tools`, in a session's main
 conversation. A place's Settings, under Agent tools, switches each one off.
 
+## What people get
+
+In a session, press + beside the chat and choose Schedule: the list of what is scheduled there, when each comes next,
+and Cancel. Who may stop the session's agent may cancel; who may only read the session sees the list. It works also
+where the agent's tools are switched off, which by itself stops no schedule already set.
+
 ## Good to know
 
 - A prompt arrives once the agent is idle, signed "Schedule", and starts a turn that uses your model quota.
@@ -17,16 +23,18 @@ conversation. A place's Settings, under Agent tools, switches each one off.
   delivered once when it is back.
 - A repeat that comes due while the last delivery still waits is skipped.
 - `cancelOnMessage` drops a one-time reminder if a person writes in the session first.
-- Limits: 20 schedules per conversation, one minute to 366 days, prompts up to 8,000 characters.
+- Limits: 20 schedules per conversation, one minute to 366 days, prompts up to 8,000 characters, cron
+  expressions up to 500.
 - A session with a schedule keeps its worker process running until the last one ends.
-- Unlike pi-schedule there is no `/schedule` command: ask the agent to list or cancel.
+- Unlike pi-schedule there is no `/schedule` command: use the list, or ask the agent.
 
 ## Develop
 
 ```sh
 npm install --ignore-scripts
-# types and tests come from Pi Roam's own package: link the one your Pi runs
-mkdir -p node_modules/@earendil-works
-ln -sfn "<pi-roam package folder>" node_modules/@earendil-works/pi-roam
+npm run link
 npm run check && npm test
 ```
+
+The page test needs Chrome or Chromium; `CHROMIUM_BIN` names one it does not find by itself. `PI_ROAM_SHOTS` names the
+folder its screenshots go to.

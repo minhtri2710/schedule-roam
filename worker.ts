@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SCHEDULE_SWITCHES, ScheduleTools } from "./contract.ts";
 import { schedulePlugin } from "./plugin.ts";
+import { serveSchedules } from "./src/shown.ts";
 import { dropAnswered, Timer } from "./src/timer.ts";
 import { scheduleTools } from "./src/tools.ts";
 
@@ -32,6 +33,7 @@ export default defineFacet((host, self) => {
 			}),
 		]);
 	});
+	serveSchedules(host);
 	switchedTools(self, ScheduleTools, scheduleTools());
 	switchesTools(self, ScheduleTools, {
 		description:
