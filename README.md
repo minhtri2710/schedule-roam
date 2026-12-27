@@ -13,7 +13,8 @@ conversation. A place's Settings, under Agent tools, switches each one off.
 ## What people get
 
 In a session, press + beside the chat and choose Schedule: the list of what is scheduled there, when each comes next,
-and Cancel. Who may stop the session's agent may cancel; who may only read the session sees the list. It works also
+and Cancel. Usual repeats are in words, such as "Monday to Friday at 09:00"; others show their cron code. The list is in
+English and Vietnamese. Who may stop the session's agent may cancel; who may only read the session sees the list. It works also
 where the agent's tools are switched off, which by itself stops no schedule already set.
 
 ## Good to know

@@ -1,5 +1,6 @@
 import { formatTime } from "@earendil-works/pi-roam/v1";
 import { schedulePlugin } from "./plugin.ts";
+import { cronWords } from "./src/words.ts";
 
 const WHEN: Intl.DateTimeFormatOptions = {
 	...({ weekday: "short", day: "numeric", month: "short", year: "numeric" } as const),
@@ -7,15 +8,15 @@ const WHEN: Intl.DateTimeFormatOptions = {
 };
 const MINUTE = 60_000;
 const UNITS = [
-	[1440 * MINUTE, "d"],
-	[60 * MINUTE, "h"],
-	[MINUTE, "min"],
+	[1440 * MINUTE, "d", "ngày"],
+	[60 * MINUTE, "h", "giờ"],
+	[MINUTE, "min", "phút"],
 ] as const;
 
 /** In the largest unit that fits whole, else in minutes. */
-function duration(ms: number): string {
-	const [unit, name] = UNITS.find(([each]) => ms % each === 0) ?? UNITS[2];
-	return `${Number((ms / unit).toFixed(2))} ${name}`;
+function duration(ms: number, language: "en" | "vi"): string {
+	const [unit, en, vi] = UNITS.find(([each]) => ms % each === 0) ?? UNITS[2];
+	return `${Number((ms / unit).toFixed(2))} ${language === "en" ? en : vi}`;
 }
 
 export const messages = schedulePlugin.messages({
@@ -29,7 +30,11 @@ export const messages = schedulePlugin.messages({
 		noAccess: "You may not see this session's schedules.",
 		next: (at: number) => `Next ${formatTime(at, WHEN)}`,
 		repeats: (every: number | null, cron: string | null, tz: string) =>
-			cron !== null ? `cron ${cron} (${tz})` : every !== null ? `every ${duration(every)}` : "once",
+			cron !== null
+				? `${cronWords(cron, "en") ?? `cron ${cron}`} (${tz})`
+				: every !== null
+					? `every ${duration(every, "en")}`
+					: "once",
 		fired: (fires: number, max: number | null) => (max === null ? `sent ${fires}×` : `sent ${fires} of ${max}`),
 		cancel: "Cancel",
 		cancelOne: (prompt: string) => `Cancel: ${prompt}`,
@@ -38,3 +43,20 @@ export const messages = schedulePlugin.messages({
 		toolCancel: "Cancel schedules",
 	},
 });
+
+/** The list's texts; what Settings says stays English. */
+const vi = {
+	none: "Phiên này chưa có lịch nào. Hãy nhờ tác tử của phiên nhắc bạn, hoặc tự nhắc nó, về một việc.",
+	noAccess: "Bạn không được xem lịch của phiên này.",
+	next: (at: number) => `Lần tới ${formatTime(at, WHEN)}`,
+	repeats: (every: number | null, cron: string | null, tz: string) =>
+		cron !== null
+			? `${cronWords(cron, "vi") ?? `cron ${cron}`} (${tz})`
+			: every !== null
+				? `mỗi ${duration(every, "vi")}`
+				: "một lần",
+	fired: (fires: number, max: number | null) => (max === null ? `đã gửi ${fires} lần` : `đã gửi ${fires}/${max} lần`),
+	cancel: "Hủy",
+	cancelOne: (prompt: string) => `Hủy: ${prompt}`,
+};
+export const vietnamese = { namespace: messages.namespace, locale: "vi", messages: vi };

@@ -3,11 +3,11 @@ import { CheckRow, HistoryIcon } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { SCHEDULE_SWITCHES, ScheduleTools } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { messages, vietnamese } from "./messages.ts";
 import { SchedulesPane, SchedulesView } from "./schedules.tsx";
 
 export default defineFacet((_host, self) => {
-	self.contribute(Translations, messages.translations);
+	self.contribute(Translations, [...messages.translations, vietnamese]);
 	self.contribute(SessionParts, [
 		sidePart({
 			token: SchedulesPane,

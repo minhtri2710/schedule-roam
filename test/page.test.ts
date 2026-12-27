@@ -84,7 +84,7 @@ for (const [name, viewport] of [
 			for (const part of [
 				"Check the deploy",
 				"every 2 h · sent 0 of 5",
-				"cron 0 9 * * 1-5 (Europe/Berlin)",
+				"Monday to Friday at 09:00 (Europe/Berlin)",
 				"Next ",
 			])
 				assert.ok(text.includes(part), `${part}: ${text}`);
@@ -94,6 +94,25 @@ for (const [name, viewport] of [
 				),
 				"no sideways scroll",
 			);
+			if (viewport.phone) {
+				const vietnamese = { userAgent: "test", acceptLanguage: "vi" };
+				await browser.call("Emulation.setUserAgentOverride", vietnamese);
+				await browser.evaluate('dispatchEvent(new Event("languagechange"))');
+				await browser.wait('document.querySelector("[data-schedules]").textContent.includes("Lần tới")');
+				const translated = await browser.text("[data-schedules]");
+				for (const part of ["mỗi 2 giờ · đã gửi 0/5 lần", "thứ Hai đến thứ Sáu lúc 09:00 (Europe/Berlin)", "Hủy"])
+					assert.ok(translated.includes(part), `${part}: ${translated}`);
+				await browser.screenshot(join(SHOTS, `${name}-vietnamese.png`));
+				await browser.call("Emulation.setUserAgentOverride", { ...vietnamese, acceptLanguage: "en" });
+				await browser.evaluate('dispatchEvent(new Event("languagechange"))');
+				await browser.wait('document.querySelector("[data-schedules]").textContent.includes("Next")');
+				assert.ok(
+					await browser.evaluate(
+						'[...document.querySelectorAll("[data-schedules] button")].every((e) => e.getBoundingClientRect().height >= 44)',
+					),
+					"a finger's targets",
+				);
+			}
 			await browser.click('[data-schedules] button[aria-label="Cancel: Check the deploy"]');
 			await browser.wait('document.querySelectorAll("[data-schedule]").length === 1');
 			assert.doesNotMatch(await browser.text("[data-schedules]"), /Check the deploy/);

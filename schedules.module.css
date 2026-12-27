@@ -38,3 +38,10 @@
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 }
+
+/* A finger's target. */
+@media (pointer: coarse) {
+	.row > button {
+		min-block-size: 44px;
+	}
+}
