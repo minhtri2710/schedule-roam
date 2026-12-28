@@ -22,6 +22,8 @@ where the agent's tools are switched off, which by itself stops no schedule alre
 - A prompt arrives once the agent is idle, signed "Schedule", and starts a turn that uses your model quota.
 - Schedules belong to the session they were set in and survive a restart of Pi. Times missed while Pi was off are
   delivered once when it is back.
+- A cron time that the change to summer time skips comes later by as much as the clock jumps: 02:30 comes at 03:30 that
+  day, and at 02:30 again the next. If the schedule also has 03:30, one prompt comes for both.
 - A repeat that comes due while the last delivery still waits is skipped.
 - `cancelOnMessage` drops a one-time reminder if a person writes in the session first.
 - Limits: 20 schedules per conversation, one minute to 366 days, prompts up to 8,000 characters, cron
