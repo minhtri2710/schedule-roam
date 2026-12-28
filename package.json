@@ -1,6 +1,10 @@
 {
 	"name": "schedule-roam",
 	"version": "0.1.0",
+	"description": "Reminders and repeating prompts: the agent gets a prompt back later, once or on a schedule, also after a restart.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
 	"private": true,
 	"type": "module",
 	"license": "MIT",
