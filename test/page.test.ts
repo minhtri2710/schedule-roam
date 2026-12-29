@@ -1,6 +1,9 @@
 // The list in the real page, on a desktop and a phone: opened from a session's "+", read, one schedule turned off and on, and
 // one cancelled.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -164,6 +167,85 @@ it("turns a repeating one off and on at 380 px, a double click once", async () =
 		assert.doesNotMatch(await browser.text("[data-schedules]"), /Off, if turned on/);
 	} finally {
 		await page.close(context);
+	}
+});
+
+it("takes no press on another switch or a Cancel right after one on a switch", async () => {
+	const page = await openPage(
+		{ plugins: PLUGINS, as: owner, viewport: { width: 380, height: 844, phone: true } },
+		context,
+	);
+	const { browser } = page;
+	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	const states = () =>
+		browser.evaluate<string[]>(
+			"[...document.querySelectorAll('[data-schedules] [role=\"switch\"]')].map((e) => e.getAttribute('aria-checked')).sort()",
+		);
+	try {
+		await openList(page);
+		// All in one go, before the page draws again: every press falls within the pause.
+		await browser.evaluate(`(() => {
+			const switches = [...document.querySelectorAll('[data-schedules] [role="switch"]')];
+			const cancels = [...document.querySelectorAll("[data-schedules] button")];
+			for (const each of [...switches, ...cancels]) each.click();
+		})()`);
+		await browser.wait("document.querySelector('[data-schedules] [aria-checked=\"false\"]') !== null");
+		await pause(1000);
+		assert.deepEqual(await states(), ["false", "true"]);
+		assert.equal(await browser.evaluate('document.querySelectorAll("[data-schedule]").length'), 2);
+		await browser.click("[data-schedules] button");
+		await browser.wait('document.querySelectorAll("[data-schedule]").length === 1');
+	} finally {
+		await page.close(context);
+	}
+});
+
+/** The last version without the switch. */
+const BEFORE = "ed3a205d27c94a1b06647a296bc4a0a0a193360d";
+
+it("comes back without a reload when the switch is loaded under an open list and its running session", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "schedule-update-"));
+	const plugin = join(dir, "schedule-roam");
+	mkdirSync(plugin);
+	const tar = execFileSync("git", ["-C", ROOT, "archive", BEFORE]);
+	execFileSync("tar", ["-x", "-C", plugin], { input: tar });
+	rmSync(join(plugin, "test"), { recursive: true });
+	try {
+		const page = await openPage(
+			{ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP, ownServer: "it applies an update" },
+			context,
+		);
+		const { browser, server } = page;
+		const ids = () =>
+			browser.evaluate<string[]>(
+				'[...document.querySelectorAll("[data-schedule]")].map((e) => e.dataset.schedule).sort()',
+			);
+		const switches = "document.querySelectorAll('[data-schedules] [role=\"switch\"]').length";
+		try {
+			await openList(page);
+			assert.equal(await browser.evaluate(switches), 0);
+			const before = await ids();
+			await browser.evaluate("void (window.sameDocument = true)");
+			for (const file of execFileSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" }).trim().split("\n"))
+				if (!file.startsWith("test/")) cpSync(join(ROOT, file), join(plugin, file));
+			const applied = await server.apply(context);
+			assert.equal(applied.stopped, undefined);
+			const end = Date.now() + 45_000;
+			while ((await browser.evaluate<number>(switches)) !== 2 && Date.now() < end)
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			await browser.screenshot(join(SHOTS, "after-update.png"));
+			assert.equal(await browser.evaluate(switches), 2, `the page says: ${await browser.text("body")}`);
+			assert.equal(await browser.evaluate("window.sameDocument"), true, "no reload");
+			assert.deepEqual(await ids(), before);
+			// Answered by the session's worker: it runs the new version too.
+			await browser.click('[data-schedules] [role="switch"]');
+			await browser.wait("document.querySelector('[data-schedules] [aria-checked=\"false\"]') !== null");
+			assert.deepEqual(server.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
 

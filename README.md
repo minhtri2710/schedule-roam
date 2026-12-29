@@ -28,6 +28,8 @@ sees the list. It works also where the agent's tools are switched off, which by 
   day, and at 02:30 again the next. If the schedule also has 03:30, one prompt comes for both.
 - A repeat that comes due while the last delivery still waits is skipped.
 - A prompt already sent and waiting for the agent still arrives after you turn its schedule off or cancel it.
+- A version of this plugin from before the switch doesn't know "off": go back to one, and what you turned off sends
+  again. Cancel it before you go back to be sure.
 - `cancelOnMessage` drops a one-time reminder if a person writes in the session first.
 - Limits: 20 schedules per conversation, those turned off included, one minute to 366 days, prompts up to 8,000
   characters, cron expressions up to 500.

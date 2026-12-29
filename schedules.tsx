@@ -11,13 +11,15 @@ import styles from "./schedules.module.css";
 export const SchedulesPane = plugin(schedulePlugin.name).sidePart<undefined>("list");
 
 const READ = ["schedules", "off"] as const;
-/** A second press this soon is a double click's: it would turn the switch back. */
+/** A press this soon after one on a switch is a double click's: it would turn it back, or hit a row that moved there. */
 const CALM_MS = 800;
 
 export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "session">) {
 	const { t } = useMessages(messages);
 	const hold = useHeld(SessionSchedules, { session }, READ);
 	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
+	const switchedAt = useRef(Number.NEGATIVE_INFINITY);
+	const calm = () => performance.now() - switchedAt.current >= CALM_MS;
 	if (hold.kind === "loading") return null;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (hold.kind === "unavailable") return <Text>{t("noAccess")}</Text>;
@@ -43,11 +45,17 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 								</span>
 							</div>
 							{stop === undefined || (row.every === undefined && row.cron === undefined) ? null : (
-								<RunSwitch
-									label={t("run", row.prompt.slice(0, 80))}
-									on={!off.includes(row.id)}
-									onChange={(on) => void action.overlap((ctx) => stop.setOff({ id: row.id, off: !on }, ctx))}
-								/>
+								<Switch.Root
+									aria-label={t("run", row.prompt.slice(0, 80))}
+									checked={!off.includes(row.id)}
+									onCheckedChange={(on) => {
+										if (!calm()) return;
+										switchedAt.current = performance.now();
+										void action.overlap((ctx) => stop.setOff({ id: row.id, off: !on }, ctx));
+									}}
+								>
+									<Switch.Thumb />
+								</Switch.Root>
 							)}
 							{stop === undefined ? null : (
 								<Button
@@ -55,7 +63,9 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 									disabled={action.pending}
 									focusableWhenDisabled
 									hierarchy="secondary"
-									onClick={() => void action.run((ctx) => stop.cancel({ id: row.id }, ctx))}
+									onClick={() => {
+										if (calm()) void action.run((ctx) => stop.cancel({ id: row.id }, ctx));
+									}}
 								>
 									{t("cancel")}
 								</Button>
@@ -64,31 +74,5 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 					))}
 			</ul>
 		</div>
-	);
-}
-
-function RunSwitch({
-	label,
-	on,
-	onChange,
-}: {
-	readonly label: string;
-	readonly on: boolean;
-	readonly onChange: (on: boolean) => void;
-}) {
-	const pressed = useRef(Number.NEGATIVE_INFINITY);
-	return (
-		<Switch.Root
-			aria-label={label}
-			checked={on}
-			onCheckedChange={(next) => {
-				const now = performance.now();
-				if (now - pressed.current < CALM_MS) return;
-				pressed.current = now;
-				onChange(next);
-			}}
-		>
-			<Switch.Thumb />
-		</Switch.Root>
 	);
 }
