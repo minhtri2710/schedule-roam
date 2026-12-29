@@ -193,6 +193,26 @@ it("takes no press on another switch or a Cancel right after one on a switch", a
 		await pause(1000);
 		assert.deepEqual(await states(), ["false", "true"]);
 		assert.equal(await browser.evaluate('document.querySelectorAll("[data-schedule]").length'), 2);
+		// Once the switch's call is back, Cancel is no longer busy: only the pause holds it.
+		const took = await browser.evaluate<number>(`(async () => {
+			const control = document.querySelector('[data-schedules] [role="switch"]');
+			const cancel = document.querySelector("[data-schedules] button");
+			const was = control.getAttribute("aria-checked");
+			const start = performance.now();
+			control.click();
+			while (
+				performance.now() - start < 5000 &&
+				(control.getAttribute("aria-checked") === was ||
+					cancel.disabled ||
+					cancel.getAttribute("aria-disabled") === "true")
+			)
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			cancel.click();
+			return performance.now() - start;
+		})()`);
+		assert.ok(took < 700, `Cancel was pressed too late to tell: ${took} ms`);
+		await pause(1000);
+		assert.equal(await browser.evaluate('document.querySelectorAll("[data-schedule]").length'), 2);
 		await browser.click("[data-schedules] button");
 		await browser.wait('document.querySelectorAll("[data-schedule]").length === 1');
 	} finally {
