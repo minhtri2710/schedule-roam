@@ -6,6 +6,8 @@
   the list is in English and Vietnamese, and Cancel is at least 44 px high on touch screens.
 - Added: a switch for each repeating schedule in that list. Off, it stays listed and sends nothing, also after a restart;
   on again, it goes on at its next regular time. The agent's `list` says `off`.
+- Fixed: a double click on Cancel could also cancel the schedule whose row moved up under the pointer. For 0.8 s after a
+  press on Cancel or a switch, the list takes no other.
 - Fixed: `create` and `cancel` took a cron expression, duration, time zone or id of any length; one of megabytes held up
   the session and was kept whole.
 - Fixed: a `cancelOnMessage` reminder a person already answered stayed listed, counted toward the limit and kept the

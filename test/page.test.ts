@@ -41,12 +41,12 @@ await create({ every: "2h", maxIterations: 5, prompt: "Check the deploy" });
 return await create({ cron: "0 9 * * 1-5", tz: "Europe/Berlin", prompt: "Summarize " + "the open issues ".repeat(60) })`;
 
 /** Opens the list of a session whose agent set two schedules. */
-async function openList({ server, browser, open }: OpenedPage) {
+async function openList({ server, browser, open }: OpenedPage, code = CODE) {
 	const by = await owner(server, context);
 	const path = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
-		const script = [callAnswer("codemode", { code: CODE }), "Both are set."];
+		const script = [callAnswer("codemode", { code }), "Both are set."];
 		const provider = await testModelProvider(server, { workspace: pi, by, script }, ctx);
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
 		const args = {
@@ -120,6 +120,8 @@ for (const [name, viewport] of [
 			await browser.click('[data-schedules] button[aria-label="Cancel: Check the deploy"]');
 			await browser.wait('document.querySelectorAll("[data-schedule]").length === 1');
 			assert.doesNotMatch(await browser.text("[data-schedules]"), /Check the deploy/);
+			// Past the pause after a press.
+			await new Promise((resolve) => setTimeout(resolve, 1000));
 			await browser.click("[data-schedules] button");
 			await browser.wait('document.querySelector("[data-schedules]").textContent.includes("Nothing is scheduled")');
 			await browser.screenshot(join(SHOTS, `${name}-none.png`));
@@ -215,6 +217,48 @@ it("takes no press on another switch or a Cancel right after one on a switch", a
 		assert.equal(await browser.evaluate('document.querySelectorAll("[data-schedule]").length'), 2);
 		await browser.click("[data-schedules] button");
 		await browser.wait('document.querySelectorAll("[data-schedule]").length === 1');
+	} finally {
+		await page.close(context);
+	}
+});
+
+const TWINS = `const create = (args) => tools.beowulf__schedule__tools__create(args);
+await create({ every: "2h", prompt: "Look at one" });
+return await create({ every: "2h", prompt: "Look at two" })`;
+
+it("cancels one schedule with a double click, though the next one's Cancel moves under the pointer", async () => {
+	const page = await openPage({ plugins: PLUGINS, as: owner, viewport: DESKTOP }, context);
+	const { browser } = page;
+	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	const rows = () => browser.evaluate<number>('document.querySelectorAll("[data-schedule]").length');
+	try {
+		await openList(page, TWINS);
+		const { x, y, first } = await browser.evaluate<{ x: number; y: number; first: string }>(`(() => {
+			const cancel = document.querySelector("[data-schedules] button");
+			const { left, top, width, height } = cancel.getBoundingClientRect();
+			return { x: left + width / 2, y: top + height / 2, first: cancel.getAttribute("aria-label") };
+		})()`);
+		const press = async (clickCount: number) => {
+			const at = { x, y, button: "left", clickCount };
+			await browser.call("Input.dispatchMouseEvent", { ...at, type: "mousePressed" });
+			await browser.call("Input.dispatchMouseEvent", { ...at, type: "mouseReleased" });
+		};
+		const start = performance.now();
+		await press(1);
+		while ((await rows()) === 2 && performance.now() - start < 5000) await pause(5);
+		assert.equal(await rows(), 1);
+		const under = await browser.evaluate<string | null>(
+			`document.elementFromPoint(${x}, ${y})?.closest("button")?.getAttribute("aria-label") ?? null`,
+		);
+		await press(2);
+		const took = performance.now() - start;
+		assert.ok(took < 700, `the second press came too late to tell: ${took} ms`);
+		assert.match(under ?? "", /^Cancel: Look at /);
+		assert.notEqual(under, first);
+		await pause(1000);
+		assert.equal(await rows(), 1, "the other one is still scheduled");
+		await browser.click("[data-schedules] button");
+		await browser.wait('document.querySelectorAll("[data-schedule]").length === 0');
 	} finally {
 		await page.close(context);
 	}
