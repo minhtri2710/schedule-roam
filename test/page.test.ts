@@ -1,4 +1,5 @@
-// The list in the real page, on a desktop and a phone: opened from a session's "+", read, and one schedule cancelled.
+// The list in the real page, on a desktop and a phone: opened from a session's "+", read, one schedule turned off and on, and
+// one cancelled.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -124,7 +125,49 @@ for (const [name, viewport] of [
 		}
 	});
 
-it("gives a reader of the session the list without Cancel", async () => {
+it("turns a repeating one off and on at 380 px, a double click once", async () => {
+	const page = await openPage(
+		{ plugins: PLUGINS, as: owner, viewport: { width: 380, height: 844, phone: true } },
+		context,
+	);
+	const { browser } = page;
+	const control = '[data-schedules] [role="switch"][aria-label="Run: Check the deploy"]';
+	const is = (on: boolean) => `document.querySelector('${control}').getAttribute("aria-checked") === "${on}"`;
+	const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	try {
+		await openList(page);
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-schedules] [role=\"switch\"]').length"), 2);
+		assert.ok(await browser.evaluate(is(true)));
+		await browser.click(control);
+		await browser.wait(is(false));
+		// The second click of a slow double click, after the first one's answer.
+		await browser.evaluate(`document.querySelector('${control}').click()`);
+		await pause(500);
+		assert.ok(await browser.evaluate(is(false)), "still off");
+		assert.match(await browser.text("[data-schedules]"), /Off, if turned on: .*every 2 h/);
+		await browser.screenshot(join(SHOTS, "380-off.png"));
+		assert.ok(
+			await browser.evaluate(
+				'[...document.querySelectorAll("[data-schedules], [data-schedule]")].every((e) => e.scrollWidth <= e.clientWidth)',
+			),
+			"no sideways scroll",
+		);
+		assert.ok(
+			await browser.evaluate(
+				"[...document.querySelectorAll('[data-schedules] [role=\"switch\"]')].every((e) => { const { width, height } = e.getBoundingClientRect(); return width >= 44 && height >= 44; })",
+			),
+			"a finger's targets",
+		);
+		await pause(800);
+		await browser.click(control);
+		await browser.wait(is(true));
+		assert.doesNotMatch(await browser.text("[data-schedules]"), /Off, if turned on/);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("gives a reader of the session the list without Cancel and switch", async () => {
 	const page = await openPage(
 		{
 			plugins: PLUGINS,
@@ -138,7 +181,12 @@ it("gives a reader of the session the list without Cancel", async () => {
 	);
 	try {
 		await openList(page);
-		assert.equal(await page.browser.evaluate('document.querySelectorAll("[data-schedules] button").length'), 0);
+		assert.equal(
+			await page.browser.evaluate(
+				'document.querySelectorAll("[data-schedules] button, [data-schedules] [role=switch]").length',
+			),
+			0,
+		);
 	} finally {
 		await page.close(context);
 	}

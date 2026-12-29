@@ -13,9 +13,11 @@ conversation. A place's Settings, under Agent tools, switches each one off.
 ## What people get
 
 In a session, press + beside the chat and choose Schedule: the list of what is scheduled there, when each comes next,
-and Cancel. Usual repeats are in words, such as "Monday to Friday at 09:00"; others show their cron code. The list is in
-English and Vietnamese. Who may stop the session's agent may cancel; who may only read the session sees the list. It works also
-where the agent's tools are switched off, which by itself stops no schedule already set.
+and Cancel. What repeats also has a switch: off, it stays in the list and sends nothing; on again, it goes on at its
+next regular time, and what it missed is not made up. The agent sees in its `list` that a person turned one off, and has
+no tool to turn it on. Usual repeats are in words, such as "Monday to Friday at 09:00"; others show their cron code. The
+list is in English and Vietnamese. Who may stop the session's agent may cancel and switch; who may only read the session
+sees the list. It works also where the agent's tools are switched off, which by itself stops no schedule already set.
 
 ## Good to know
 
@@ -25,10 +27,11 @@ where the agent's tools are switched off, which by itself stops no schedule alre
 - A cron time that the change to summer time skips comes later by as much as the clock jumps: 02:30 comes at 03:30 that
   day, and at 02:30 again the next. If the schedule also has 03:30, one prompt comes for both.
 - A repeat that comes due while the last delivery still waits is skipped.
+- A prompt already sent and waiting for the agent still arrives after you turn its schedule off or cancel it.
 - `cancelOnMessage` drops a one-time reminder if a person writes in the session first.
-- Limits: 20 schedules per conversation, one minute to 366 days, prompts up to 8,000 characters, cron
-  expressions up to 500.
-- A session with a schedule keeps its worker process running until the last one ends.
+- Limits: 20 schedules per conversation, those turned off included, one minute to 366 days, prompts up to 8,000
+  characters, cron expressions up to 500.
+- A session with a schedule, also one turned off, keeps its worker process running until the last one ends.
 - Unlike pi-schedule there is no `/schedule` command: use the list, or ask the agent.
 
 ## Develop

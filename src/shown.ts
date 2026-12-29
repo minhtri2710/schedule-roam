@@ -1,10 +1,14 @@
 // A session's schedules served to people, from its worker. The tools are the main conversation's, so its are all there are.
-import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import type { FacetHost, JsonObject, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { until } from "@earendil-works/pi-roam/v1";
-import { admitBySessionAccess, ROOT_CONVERSATION_ID } from "@earendil-works/pi-roam/v1/worker";
+import {
+	admitBySessionAccess,
+	type ConversationDocToken,
+	ROOT_CONVERSATION_ID,
+} from "@earendil-works/pi-roam/v1/worker";
 import { type OpenHarness, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { type ScheduleRow, SessionSchedules } from "../contract.ts";
-import { removeSchedule, type Schedule, Schedules } from "./timer.ts";
+import { removeSchedule, type Schedule, Schedules, SwitchedOff, switchSchedule } from "./timer.ts";
 
 export function serveSchedules(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
@@ -12,18 +16,22 @@ export function serveSchedules(host: FacetHost<PiRoamPrincipal>): void {
 		(_params, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			self.retryOn(harness);
-			const doc = self.follow(harness, async ({ durable }: OpenHarness, observer, ctx) => {
-				const observe = () => durable.observeDoc(Schedules, ROOT_CONVERSATION_ID, observer, ctx);
-				const observed = await observe();
-				if (observed !== undefined) return observed;
-				// Not made before the first schedule; an observer needs one to follow.
-				await durable.commit(async (tx) => {
-					await tx.doc(Schedules, ROOT_CONVERSATION_ID);
-				}, ctx);
-				return (await observe())!;
-			});
+			const follow = <T extends JsonObject>(token: ConversationDocToken<T>) =>
+				self.follow<OpenHarness, Readonly<T>>(harness, async ({ durable }, observer, ctx) => {
+					const observe = () => durable.observeDoc(token, ROOT_CONVERSATION_ID, observer, ctx);
+					const observed = await observe();
+					if (observed !== undefined) return observed;
+					// Not made before the first schedule; an observer needs one to follow.
+					await durable.commit(async (tx) => {
+						await tx.doc(token, ROOT_CONVERSATION_ID);
+					}, ctx);
+					return (await observe())!;
+				});
+			const doc = follow(Schedules);
+			const switched = follow(SwitchedOff);
 			return {
 				schedules: () => self.derive([doc], ([{ schedules }]) => schedules.map(shown)),
+				off: () => self.derive([switched], ([{ ids }]) => [...ids]),
 				cancel: async ({ id }, ctx) => {
 					const { durable } = (await until(harness, (open) => open !== undefined, ctx))!;
 					// One that is gone already is as the person wants it.
@@ -31,6 +39,11 @@ export function serveSchedules(host: FacetHost<PiRoamPrincipal>): void {
 						await removeSchedule(tx, ROOT_CONVERSATION_ID, id);
 					}, ctx);
 					return null;
+				},
+				setOff: async (change, ctx) => {
+					const { durable } = (await until(harness, (open) => open !== undefined, ctx))!;
+					await durable.commit((tx) => switchSchedule(tx, ROOT_CONVERSATION_ID, change, Date.now()), ctx);
+					return {};
 				},
 			};
 		},

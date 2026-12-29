@@ -29,6 +29,8 @@ export const messages = schedulePlugin.messages({
 		none: "Nothing is scheduled in this session. Ask its agent to remind you, or itself, of something.",
 		noAccess: "You may not see this session's schedules.",
 		next: (at: number) => `Next ${formatTime(at, WHEN)}`,
+		off: (at: number) => `Off, if turned on: ${formatTime(at, WHEN)}`,
+		run: (prompt: string) => `Run: ${prompt}`,
 		repeats: (every: number | null, cron: string | null, tz: string) =>
 			cron !== null
 				? `${cronWords(cron, "en") ?? `cron ${cron}`} (${tz})`
@@ -49,6 +51,8 @@ const vi = {
 	none: "Phiên này chưa có lịch nào. Hãy nhờ tác tử của phiên nhắc bạn, hoặc tự nhắc nó, về một việc.",
 	noAccess: "Bạn không được xem lịch của phiên này.",
 	next: (at: number) => `Lần tới ${formatTime(at, WHEN)}`,
+	off: (at: number) => `Đang tắt, nếu bật lại: ${formatTime(at, WHEN)}`,
+	run: (prompt: string) => `Chạy: ${prompt}`,
 	repeats: (every: number | null, cron: string | null, tz: string) =>
 		cron !== null
 			? `${cronWords(cron, "vi") ?? `cron ${cron}`} (${tz})`

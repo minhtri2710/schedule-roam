@@ -2,7 +2,7 @@ import { agentTool, arr, bool, described, int, invalid, obj, opt, str } from "@e
 import { answered, defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ScheduleTools } from "../contract.ts";
 import { DURATION_RANGE, planSchedule } from "./plan.ts";
-import { addSchedule, MAX_SCHEDULES, removeSchedule, type Schedule, Schedules } from "./timer.ts";
+import { addSchedule, MAX_SCHEDULES, removeSchedule, type Schedule, Schedules, SwitchedOff } from "./timer.ts";
 
 const MAX_PROMPT = 8_000;
 /** Room for every value of each cron field written out. */
@@ -12,11 +12,12 @@ const MAX_WORD = 100;
 const Row = obj({
 	id: str(),
 	prompt: str(),
-	next: described(str(), "When it fires next, ISO 8601 in UTC."),
+	next: described(str(), "When it fires next, or would if it is off, ISO 8601 in UTC."),
 	fires: described(int(), "How often it was delivered."),
 	repeats: described(str(), "once, every <n>m, or cron <fields> (<zone>)."),
 	maxIterations: opt(int()),
 	cancelOnMessage: opt(bool()),
+	off: opt(described(bool(), "A person turned it off: it doesn't fire.")),
 });
 
 const cadence = ({ cron, tz, every }: Schedule) =>
@@ -65,14 +66,17 @@ function list() {
 	return defineTool({
 		name: agentTool(ScheduleTools.name, "list"),
 		scope: "main",
-		description: "Lists this conversation's schedules.",
+		description:
+			"Lists this conversation's schedules. One with `off` was turned off by a person and doesn't fire; only a person " +
+			"can turn it on again, in the session under + and Schedule.",
 		parameters: obj({}),
 		structuredOutputSchema: arr(Row),
 		replay: "safe",
 		execute: async (_args, api, context) => {
-			const { schedules } = await api.commit(async (tx) => {
+			const { schedules, off } = await api.commit(async (tx) => {
 				const doc = await tx.doc(Schedules, api.conversationId);
-				return { schedules: doc.schedules.map((schedule) => ({ ...schedule })) };
+				const { ids } = await tx.doc(SwitchedOff, api.conversationId);
+				return { schedules: doc.schedules.map((schedule) => ({ ...schedule })), off: [...ids] };
 			}, context);
 			return answered(
 				schedules.map((schedule) => ({
@@ -83,6 +87,7 @@ function list() {
 					repeats: cadence(schedule),
 					...(schedule.maxIterations === undefined ? {} : { maxIterations: schedule.maxIterations }),
 					...(schedule.cancelOnMessage ? { cancelOnMessage: true } : {}),
+					...(off.includes(schedule.id) ? { off: true } : {}),
 				})),
 			);
 		},

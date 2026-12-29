@@ -4,6 +4,8 @@
 
 - Added: a list of a session's schedules for people, under + and Schedule, with Cancel. Usual cron repeats are in words,
   the list is in English and Vietnamese, and Cancel is at least 44 px high on touch screens.
+- Added: a switch for each repeating schedule in that list. Off, it stays listed and sends nothing, also after a restart;
+  on again, it goes on at its next regular time. The agent's `list` says `off`.
 - Fixed: `create` and `cancel` took a cron expression, duration, time zone or id of any length; one of megabytes held up
   the session and was kept whole.
 - Fixed: a `cancelOnMessage` reminder a person already answered stayed listed, counted toward the limit and kept the

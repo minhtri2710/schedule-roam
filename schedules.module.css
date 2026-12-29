@@ -39,9 +39,18 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
+.row > [role="switch"] {
+	min-block-size: var(--semantic-dimension-size-medium);
+}
+
 /* A finger's target. */
 @media (pointer: coarse) {
-	.row > button {
+	.row > button,
+	.row > [role="switch"] {
 		min-block-size: 44px;
+	}
+
+	.row > [role="switch"] {
+		min-inline-size: 44px;
 	}
 }

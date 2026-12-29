@@ -1,6 +1,6 @@
 // A schedule is a Durable task asleep until its next slot, beside its row in the conversation's document. It sends its
 // prompt and moves on in one commit, so a restart neither loses a delivery nor sends one twice.
-import { type Context, obj } from "@earendil-works/pi-roam/v1";
+import { type Context, invalid, obj } from "@earendil-works/pi-roam/v1";
 import { inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type ConversationId,
@@ -38,6 +38,17 @@ export const Schedules = defineDoc<{ schedules: Schedule[] }>({
 	checkpointWhen: () => true,
 });
 
+/** The ids of the repeating schedules a person turned off. Their timers go on from slot to slot and send nothing. */
+export const SwitchedOff = defineDoc<{ ids: string[] }>({
+	kind: schedulePlugin.id("switched-off"),
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ ids: [] }),
+	checkpointWhen: () => true,
+});
+
 /** Wakes a cancelled schedule's timer, which finds its row gone and ends; keyed by slot: Durable takes a key once. */
 const Cancelled = defineSignal({ name: schedulePlugin.id("cancelled"), version: 1, schema: obj({}) });
 
@@ -64,6 +75,9 @@ export const Timer = defineTask<{ id: string }, State, null>({
 				const doc = await tx.doc(Schedules, runtime.conversationId);
 				const schedule = doc.schedules.find(({ id }) => id === task.input.id);
 				if (schedule === undefined) return DONE;
+				// Turned on again after its slot came due: that one was missed while off.
+				if (runtime.now() < schedule.nextAt) return asleep(schedule.nextAt);
+				const off = (await tx.doc(SwitchedOff, runtime.conversationId)).ids.includes(schedule.id);
 				const remove = () => {
 					doc.schedules = doc.schedules.filter(({ id }) => id !== task.input.id);
 					return DONE;
@@ -73,7 +87,7 @@ export const Timer = defineTask<{ id: string }, State, null>({
 				// A delivery still waiting behind a long run: this slot is skipped, so repeats don't pile up.
 				const last = await tx.submissionByRequest(runtime.conversationId, requestOf(schedule));
 				const next = followingAt(schedule, schedule.nextAt, runtime.now());
-				if (last?.status !== "queued") {
+				if (!off && last?.status !== "queued") {
 					schedule.fires += 1;
 					const { id, fires, maxIterations, prompt } = schedule;
 					const count = maxIterations === undefined ? "" : ` ${fires}/${maxIterations}`;
@@ -160,6 +174,25 @@ export async function removeSchedule(tx: Tx, conversation: ConversationId, id: s
 	if (found === undefined) return false;
 	const { task, nextAt } = found;
 	doc.schedules = doc.schedules.filter((schedule) => schedule.id !== id);
+	const switched = await tx.doc(SwitchedOff, conversation);
+	if (switched.ids.includes(id)) switched.ids = switched.ids.filter((each) => each !== id);
 	await tx.signal(task, Cancelled, String(nextAt), {});
 	return true;
+}
+
+/** Turns repeating schedule `id` off, or on again from its next slot after `now`; one that is gone stays gone. */
+export async function switchSchedule(
+	tx: Tx,
+	conversation: ConversationId,
+	{ id, off }: { id: string; off: boolean },
+	now: number,
+): Promise<void> {
+	const schedule = (await tx.doc(Schedules, conversation)).schedules.find((each) => each.id === id);
+	if (schedule === undefined) return;
+	if (schedule.every === undefined && schedule.cron === undefined)
+		throw invalid("args", "Only a repeating schedule can be turned off");
+	const switched = await tx.doc(SwitchedOff, conversation);
+	if (switched.ids.includes(id) === off) return;
+	switched.ids = off ? [...switched.ids, id] : switched.ids.filter((each) => each !== id);
+	if (!off && schedule.nextAt <= now) schedule.nextAt = followingAt(schedule, schedule.nextAt, now) ?? schedule.nextAt;
 }
