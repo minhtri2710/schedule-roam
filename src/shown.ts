@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import { type OpenHarness, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { type ScheduleRow, SessionSchedules } from "../contract.ts";
-import { removeSchedule, type Schedule, Schedules, SwitchedOff, switchSchedule } from "./timer.ts";
+import { removeSchedule, runSchedule, type Schedule, Schedules, SwitchedOff, switchSchedule } from "./timer.ts";
 
 export function serveSchedules(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
@@ -44,6 +44,11 @@ export function serveSchedules(host: FacetHost<PiRoamPrincipal>): void {
 					const { durable } = (await until(harness, (open) => open !== undefined, ctx))!;
 					await durable.commit((tx) => switchSchedule(tx, ROOT_CONVERSATION_ID, change, Date.now()), ctx);
 					return {};
+				},
+				runNow: async (press, ctx) => {
+					const { durable } = (await until(harness, (open) => open !== undefined, ctx))!;
+					const conversation = (await durable.conversation(ROOT_CONVERSATION_ID, ctx))!;
+					return { sent: await durable.commit((tx) => runSchedule(tx, conversation, press, Date.now()), ctx) };
 				},
 			};
 		},

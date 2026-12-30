@@ -46,14 +46,21 @@ const SessionSchedulesV1 = schedulePlugin.remote("session-schedules", {
 	ticks: { read: { gives: ["schedules"] }, stop: { gives: ["cancel"] } },
 });
 
-/**
- * A session's schedules, on its worker. The ticks are the session's agent's: who may stop it may cancel, and turn a
- * repeating one off and on. `off`: the ids of those turned off.
- */
-export const SessionSchedules = evolve(SessionSchedulesV1, (e) =>
+const SessionSchedulesV2 = evolve(SessionSchedulesV1, (e) =>
 	e
 		.addState("off", arr(str()))
 		.addMethod("setOff", obj({ id: str(), off: bool() }), obj({}))
 		.changeTick("read", { gives: ["schedules", "off"] })
 		.changeTick("stop", { gives: ["cancel", "setOff"] }),
+);
+
+/**
+ * A session's schedules, on its worker. The ticks are the session's agent's: who may stop it may cancel, turn a
+ * repeating one off and on, and run one now. `off`: the ids of those turned off. `press`: the press's own id, so that one
+ * sent again starts no second turn. `sent`: false while the schedule's last turn waits or runs.
+ */
+export const SessionSchedules = evolve(SessionSchedulesV2, (e) =>
+	e
+		.addMethod("runNow", obj({ id: str(), press: str({ min: 1, max: 100 }) }), obj({ sent: bool() }))
+		.changeTick("stop", { gives: ["cancel", "setOff", "runNow"] }),
 );

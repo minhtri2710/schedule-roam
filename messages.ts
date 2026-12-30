@@ -40,6 +40,10 @@ export const messages = schedulePlugin.messages({
 		fired: (fires: number, max: number | null) => (max === null ? `sent ${fires}×` : `sent ${fires} of ${max}`),
 		cancel: "Cancel",
 		cancelOne: (prompt: string) => `Cancel: ${prompt}`,
+		runNow: "Run now",
+		runNowOne: (prompt: string) => `Run now: ${prompt}`,
+		sent: "Sent to the chat.",
+		notSent: "Not sent again: it is waiting or running already.",
 		toolCreate: "Set reminders and repeating prompts",
 		toolList: "List a session's schedules",
 		toolCancel: "Cancel schedules",
@@ -62,5 +66,9 @@ const vi = {
 	fired: (fires: number, max: number | null) => (max === null ? `đã gửi ${fires} lần` : `đã gửi ${fires}/${max} lần`),
 	cancel: "Hủy",
 	cancelOne: (prompt: string) => `Hủy: ${prompt}`,
+	runNow: "Chạy ngay",
+	runNowOne: (prompt: string) => `Chạy ngay: ${prompt}`,
+	sent: "Đã gửi vào cuộc trò chuyện.",
+	notSent: "Không gửi thêm: lịch này đang chờ hoặc đang chạy.",
 };
 export const vietnamese = { namespace: messages.namespace, locale: "vi", messages: vi };

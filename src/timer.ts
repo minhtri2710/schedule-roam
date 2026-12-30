@@ -3,12 +3,14 @@
 import { type Context, invalid, obj } from "@earendil-works/pi-roam/v1";
 import { inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
+	type Conversation,
 	type ConversationId,
 	defineDoc,
 	defineSignal,
 	defineTask,
 	type EntryId,
 	type Harness,
+	LiveDoc,
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -23,10 +25,16 @@ export type Schedule = Timing & {
 	fires: number;
 	/** The conversation's newest entry when it was set: a person's input after it cancels a `cancelOnMessage` one. */
 	after?: EntryId;
+	/** The last time a person ran it by hand: the request it was sent as, and when, or until when it was seen waiting. */
+	ran?: { request: string; at: number };
 };
 
 export const MAX_SCHEDULES = 20;
 const SCAN_PAGE = 100;
+/** A run by hand this long before a planned time takes its place. */
+const SAME_MS = 60_000;
+/** How often a planned time looks whether the run by hand in its place has ended. */
+const LOOK_MS = 10_000;
 
 export const Schedules = defineDoc<{ schedules: Schedule[] }>({
 	kind: schedulePlugin.id("schedules"),
@@ -77,6 +85,7 @@ export const Timer = defineTask<{ id: string }, State, null>({
 				if (schedule === undefined) return DONE;
 				// Turned on again after its slot came due: that one was missed while off.
 				if (runtime.now() < schedule.nextAt) return asleep(schedule.nextAt);
+				const now = runtime.now();
 				const off = (await tx.doc(SwitchedOff, runtime.conversationId)).ids.includes(schedule.id);
 				const remove = () => {
 					doc.schedules = doc.schedules.filter(({ id }) => id !== task.input.id);
@@ -86,8 +95,15 @@ export const Timer = defineTask<{ id: string }, State, null>({
 					return remove();
 				// A delivery still waiting behind a long run: this slot is skipped, so repeats don't pile up.
 				const last = await tx.submissionByRequest(runtime.conversationId, requestOf(schedule));
-				const next = followingAt(schedule, schedule.nextAt, runtime.now());
-				if (!off && last?.status !== "queued") {
+				// So is one that a run by hand stands for, once that ended well. Until then the row stays: a run that fails or is
+				// stopped stands for nothing. Without the signal, whose key serves one sleep: a cancelled one ends at the next look.
+				const byHand = off ? undefined : await sentAs(tx, runtime.conversationId, schedule.ran?.request);
+				if (byHand === "queued") schedule.ran!.at = now;
+				const isByHand = byHand !== undefined && byHand !== "unanswered" && isStoodFor(schedule, now);
+				if (isByHand && byHand !== "done")
+					return { status: "sleeping", until: now + LOOK_MS, checkpoint: { phase: "fire" } };
+				const next = followingAt(schedule, schedule.nextAt, now);
+				if (!off && last?.status !== "queued" && !isByHand) {
 					schedule.fires += 1;
 					const { id, fires, maxIterations, prompt } = schedule;
 					const count = maxIterations === undefined ? "" : ` ${fires}/${maxIterations}`;
@@ -110,6 +126,19 @@ export const Timer = defineTask<{ id: string }, State, null>({
 const AUTHOR = { kind: "plugin", plugin: schedulePlugin.name, name: "Schedule" } as const;
 
 const requestOf = ({ id, fires }: Pick<Schedule, "id" | "fires">) => `${schedulePlugin.name}:${id}:${fires}`;
+
+/** How far a delivery is; `undefined` also for one a Stop left waiting: the next goes out together with it, as one turn. */
+async function sentAs(tx: Tx, conversation: ConversationId, request: string | undefined) {
+	const status = request && (await tx.submissionByRequest(conversation, request))?.status;
+	const isLeft = status === "queued" && (await tx.doc(LiveDoc, conversation)).run === undefined;
+	return isLeft ? undefined : status || undefined;
+}
+
+/** Whether the last run by hand stands for all that is due at `now`: sent just before it, and no later time missed since. */
+function isStoodFor(schedule: Schedule, now: number): boolean {
+	const end = schedule.ran!.at + SAME_MS;
+	return schedule.nextAt < end && (followingAt(schedule, schedule.nextAt, end - 1) ?? Number.POSITIVE_INFINITY) > now;
+}
 
 /** Whether a person's input was placed in `conversation` after entry `after`. */
 async function personWrote(tx: Tx, conversation: ConversationId, after: EntryId | undefined): Promise<boolean> {
@@ -195,4 +224,33 @@ export async function switchSchedule(
 	if (switched.ids.includes(id) === off) return;
 	switched.ids = off ? [...switched.ids, id] : switched.ids.filter((each) => each !== id);
 	if (!off && schedule.nextAt <= now) schedule.nextAt = followingAt(schedule, schedule.nextAt, now) ?? schedule.nextAt;
+}
+
+/**
+ * Sends schedule `id`'s prompt now, its next slot and its count left as they are; `press` names the press, which sends
+ * once however often it arrives. `false`: nothing sent, as it is gone, due this moment, or its last turn waits or runs.
+ */
+export async function runSchedule(
+	tx: Tx,
+	conversation: Conversation,
+	{ id, press }: { id: string; press: string },
+	now: number,
+): Promise<boolean> {
+	const request = `${schedulePlugin.name}:${id}:now:${press}`;
+	if ((await tx.submissionByRequest(conversation.id, request)) !== undefined) return true;
+	const schedule = (await tx.doc(Schedules, conversation.id)).schedules.find((each) => each.id === id);
+	if (schedule === undefined) return false;
+	const off = (await tx.doc(SwitchedOff, conversation.id)).ids.includes(id);
+	if (!off && schedule.nextAt <= now) return false;
+	for (const last of [requestOf(schedule), schedule.ran?.request]) {
+		const status = await sentAs(tx, conversation.id, last);
+		if (status === "queued" || status === "placed") return false;
+	}
+	await conversation.admit(tx, {
+		...inputDraft(AUTHOR, `[scheduled ${id}] ${schedule.prompt}`, []),
+		whenBusy: "followUp",
+		requestId: request,
+	});
+	schedule.ran = { request, at: now };
+	return true;
 }

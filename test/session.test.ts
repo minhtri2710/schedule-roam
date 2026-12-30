@@ -10,7 +10,12 @@ import {
 	testHarness,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
+import {
+	fauxAssistantMessage,
+	fauxToolCall,
+	type Message,
+	ROOT_CONVERSATION_ID,
+} from "@earendil-works/pi-roam/v1/worker";
 import { SessionSchedules } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -248,4 +253,355 @@ it("forgets that one was off once it is cancelled, and turns off no one-time sch
 		assert.deepEqual(await until(shown.off!, () => true, ctx), []);
 	}, context);
 	await script(`return await ${TOOLS}cancel({ id: "${once.id}" })`);
+});
+
+/** Presses Run now as a person does; whether it was sent. */
+const runNow = (id: string, press: string = crypto.randomUUID()) =>
+	h.host.root(async (ctx) => {
+		const shown = await ctx.get(SessionSchedules, { session: h.session });
+		return (await shown.runNow!({ id, press }, ctx)).sent;
+	}, context);
+
+/** Answers each request at once and notes what it asked; the returned function lets the first one end. */
+type StreamOptions = { signal?: AbortSignal };
+function answering(isHeld = false): () => void {
+	const held = Promise.withResolvers<void>();
+	if (!isHeld) held.resolve();
+	h.respond(
+		Array.from({ length: 4 }, () => async (request: { messages: readonly Message[] }, { signal }: StreamOptions) => {
+			got.push(lastUser(request.messages));
+			signal?.addEventListener("abort", () => held.resolve());
+			await held.promise;
+			return fauxAssistantMessage("done");
+		}) as never,
+	);
+	return held.resolve;
+}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function asked(count: number): Promise<void> {
+	for (const end = realNow() + 5000; got.length < count && realNow() < end; ) await pause(10);
+	assert.equal(got.length, count);
+}
+
+it("runs one now, on or off, and leaves its next time and its count as they were", async () => {
+	const { id } = await script<{ id: string }>(
+		`return await ${TOOLS}create({ every: "10m", maxIterations: 2, prompt: "tick" })`,
+	);
+	const before = await listed();
+	answering();
+	assert.equal(await runNow(id), true);
+	await asked(1);
+	assert.match(got[0]!, new RegExp(`\\[scheduled ${id}\\] tick`));
+	await pause(300);
+	assert.deepEqual(await listed(), before);
+	await setOff(id, true);
+	answering();
+	assert.equal(await runNow(id), true);
+	await asked(2);
+	await pause(300);
+	assert.deepEqual(await listed(), [{ ...before[0]!, off: true }]);
+	await setOff(id, false);
+	got = [];
+	await later(11);
+	assert.equal(got.length, 1);
+	assert.match(got[0]!, / 1\/2\] tick/);
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+	assert.equal(await runNow(id), false, "one that is gone");
+});
+
+it("starts one turn for a press sent again, also once that turn is over", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ every: "10m", prompt: "tick" })`);
+	answering();
+	assert.deepEqual(await Promise.all([runNow(id, "one"), runNow(id, "one")]), [true, true]);
+	await asked(1);
+	await pause(300);
+	assert.equal(await runNow(id, "one"), true);
+	await pause(300);
+	assert.equal(got.length, 1);
+	assert.equal(await runNow(id, "two"), true);
+	await asked(2);
+	await pause(300);
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+});
+
+it("starts no second turn while the first runs, or waits behind another", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ every: "10m", prompt: "tick" })`);
+	const end = answering(true);
+	assert.deepEqual((await Promise.all([runNow(id), runNow(id)])).toSorted(), [false, true]);
+	await asked(1);
+	assert.equal(await runNow(id), false);
+	end();
+	await pause(300);
+	assert.equal(got.length, 1);
+
+	got = [];
+	const free = answering(true);
+	const busy = h.ask("something else", context);
+	await asked(1);
+	assert.equal(await runNow(id), true);
+	assert.equal(await runNow(id), false);
+	await pause(300);
+	assert.equal(got.length, 1, "it waits");
+	free();
+	await busy;
+	await asked(2);
+	assert.match(got[1]!, /\] tick/);
+	await pause(300);
+	assert.equal(got.length, 2);
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+});
+
+it("makes one turn of a press and a planned time that fall together", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ every: "10m", prompt: "tick" })`);
+	const now = Date.now;
+	// Due, and its timer not awake yet: the planned one is the turn.
+	Date.now = () => now() + 10 * MIN + 1000;
+	assert.equal(await runNow(id), false);
+	await later(0);
+	assert.equal(got.length, 1);
+	assert.equal((await listed())[0]?.fires, 1);
+
+	// Half a minute ahead: the press is the turn, and the planned time after it comes.
+	got = [];
+	await later(9.5);
+	assert.deepEqual(got, []);
+	assert.equal(await runNow(id), true);
+	await asked(1);
+	await pause(300);
+	await later(1);
+	assert.equal(got.length, 1);
+	assert.equal((await listed())[0]?.fires, 1);
+	await later(10);
+	assert.equal(got.length, 2);
+	assert.equal((await listed())[0]?.fires, 2);
+
+	// Well ahead: both.
+	got = [];
+	await later(5);
+	assert.equal(await runNow(id), true);
+	await asked(1);
+	await pause(300);
+	await later(5);
+	assert.equal(got.length, 2);
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+});
+
+it("skips a planned time while a press made well before it still waits", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ every: "10m", prompt: "tick" })`);
+	const rows = () =>
+		h.host.root(async (ctx) => {
+			const shown = await ctx.get(SessionSchedules, { session: h.session });
+			return until(shown.schedules!, () => true, ctx);
+		}, context);
+	const [before] = await rows();
+	answering(true);
+	const busy = h.ask("something else", context).catch(() => undefined);
+	await asked(1);
+	assert.equal(await runNow(id), true);
+	const now = Date.now;
+	Date.now = () => now() + 11 * MIN;
+	got = [];
+	const free = answering(true);
+	await h.restart(context);
+	await h.harness(context);
+	await busy;
+	await asked(1);
+	await pause(500);
+	assert.equal((await rows())[0]?.nextAt, before!.nextAt, "kept until the press has had its turn");
+	free();
+	await asked(2);
+	await pause(500);
+	await later(1);
+	const [row] = await rows();
+	assert.equal(row?.nextAt, before!.nextAt + 10 * MIN, "the time passed");
+	assert.equal(row?.fires, 0);
+	assert.equal(got.length, 2);
+	await script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+});
+
+it("sends what a Stop left waiting with the next press or planned time, as one turn", async () => {
+	const { id } = await script<{ id: string }>(`return await ${TOOLS}create({ in: "10m", prompt: "once" })`);
+	await later(9.5);
+	/** Presses while the agent is at work, then stops it. */
+	const stopped = async () => {
+		got = [];
+		answering(true);
+		const busy = h.ask("something else", context);
+		await asked(1);
+		assert.equal(await runNow(id), true);
+		const { durable } = await h.harness(context);
+		await (await durable.conversation(ROOT_CONVERSATION_ID, context))!.abort(context);
+		await busy;
+		got = [];
+		await pause(300);
+		assert.deepEqual(got, []);
+	};
+	await stopped();
+	answering();
+	assert.equal(await runNow(id), true);
+	await asked(1);
+	await pause(300);
+	assert.equal(got.length, 1);
+	await stopped();
+	await later(1);
+	assert.equal(got.length, 1);
+	assert.match(got[0]!, /\] once/);
+	assert.deepEqual(await list(), []);
+});
+
+const make = async (args: string) => (await script<{ id: string }>(`return await ${TOOLS}create(${args})`)).id;
+/** The list as people see it, also while the agent is at work. */
+const rowsNow = () =>
+	h.host.root(async (ctx) => {
+		const shown = await ctx.get(SessionSchedules, { session: h.session });
+		return [...(await until(shown.schedules!, () => true, ctx))];
+	}, context);
+const cancel = (id: string) => script(`return await ${TOOLS}cancel({ id: "${id}" })`);
+/** Answers each request with an error no retry follows, once the returned function is called. */
+function failing(): () => void {
+	const held = Promise.withResolvers<void>();
+	h.respond(
+		Array.from({ length: 4 }, () => async (request: { messages: readonly Message[] }, { signal }: StreamOptions) => {
+			got.push(lastUser(request.messages));
+			signal?.addEventListener("abort", () => held.resolve());
+			await held.promise;
+			return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid api key" });
+		}) as never,
+	);
+	return held.resolve;
+}
+/** Lets `minutes` pass over a restart whose resumed run asks what was set to answer before. */
+async function passed(minutes: number): Promise<void> {
+	got = [];
+	const now = Date.now;
+	Date.now = () => now() + minutes * MIN;
+	await h.restart(context);
+	await h.harness(context);
+	await asked(1);
+	await pause(500);
+}
+const stopAgent = async () => {
+	const { durable } = await h.harness(context);
+	await (await durable.conversation(ROOT_CONVERSATION_ID, context))!.abort(context);
+	await pause(300);
+};
+
+// One that failed leaves the agent at work, which would hold up the next.
+afterEach(async () => {
+	await stopAgent();
+	await h.host.root(async (ctx) => {
+		const shown = await ctx.get(SessionSchedules, { session: h.session });
+		for (const { id } of await until(shown.schedules!, () => true, ctx)) await shown.cancel!({ id }, ctx);
+	}, context);
+});
+
+for (const [name, args] of [
+	["a one-time reminder", '{ in: "10m", prompt: "remind" }'],
+	["a repeat's time", '{ every: "10m", prompt: "remind" }'],
+] as const)
+	for (const end of ["well", "failed", "stopped"] as const)
+		it(`keeps ${name} until the run by hand that stands for it has ended (${end})`, async () => {
+			const id = await make(args);
+			await later(9.5);
+			answering(true);
+			assert.equal(await runNow(id), true);
+			await asked(1);
+			const finish = end === "failed" ? failing() : answering(true);
+			await passed(1);
+			assert.equal((await rowsNow()).find((row) => row.id === id)?.fires, 0, "kept");
+			assert.equal(await runNow(id), false);
+			// Over one more restart.
+			const free = end === "failed" ? failing() : answering(true);
+			await passed(1);
+			finish();
+			free();
+			if (end === "stopped") await stopAgent();
+			await pause(500);
+			assert.equal(got.length, 1);
+			got = [];
+			await later(1);
+			assert.equal(got.length, end === "well" ? 0 : 1);
+			if (end !== "well") assert.match(got[0]!, /\] remind/);
+			got = [];
+			await later(1);
+			assert.deepEqual(got, [], "once");
+			const row = (await rowsNow()).find((row) => row.id === id);
+			assert.equal(row?.fires, args.includes("every") ? (end === "well" ? 0 : 1) : undefined);
+			if (row !== undefined) await cancel(id);
+		});
+
+it("delivers a one-time reminder whose run by hand still waited at its time and was left by a Stop", async () => {
+	const id = await make('{ in: "10m", prompt: "remind" }');
+	answering(true);
+	const busy = h.ask("something else", context).catch(() => undefined);
+	await asked(1);
+	assert.equal(await runNow(id), true);
+	answering(true);
+	await passed(11);
+	await stopAgent();
+	await busy;
+	got = [];
+	await later(1);
+	assert.equal(got.length, 1);
+	assert.match(got[0]!, /\] remind/);
+	assert.deepEqual(await rowsNow(), []);
+});
+
+it("sends nothing more of one cancelled while its time waits for a run by hand to end", async () => {
+	const id = await make('{ in: "10m", prompt: "remind" }');
+	await later(9.5);
+	answering(true);
+	assert.equal(await runNow(id), true);
+	await asked(1);
+	answering(true);
+	await passed(1);
+	await h.host.root(async (ctx) => {
+		await (await ctx.get(SessionSchedules, { session: h.session })).cancel!({ id }, ctx);
+	}, context);
+	await stopAgent();
+	got = [];
+	await later(1);
+	assert.deepEqual(got, []);
+	assert.equal((await h.harness(context)).durable.wake().at, undefined, "its timer ended");
+});
+
+it("makes no second turn for a time a run by hand waited over, once that run ended well", async () => {
+	const id = await make('{ every: "10m", prompt: "remind" }');
+	answering(true);
+	const busy = h.ask("something else", context).catch(() => undefined);
+	await asked(1);
+	assert.equal(await runNow(id), true);
+	const free = answering(true);
+	await passed(11);
+	free();
+	await busy;
+	await asked(2);
+	await pause(500);
+	await later(1);
+	assert.equal(got.length, 2);
+	assert.equal((await rowsNow())[0]?.fires, 0);
+	await cancel(id);
+});
+
+it("makes up the times missed after the one a run by hand stood for", async () => {
+	const at = new Date(Date.now() + 5 * MIN);
+	const daily = `{ cron: "${at.getUTCMinutes()} ${at.getUTCHours()} * * *", tz: "UTC", prompt: "remind" }`;
+	for (const [args, away] of [
+		['{ every: "10m", prompt: "remind" }', 45],
+		[daily, 3 * 1440 + 5],
+	] as const) {
+		const id = await make(args);
+		const { nextAt } = (await rowsNow())[0]!;
+		await later((nextAt - Date.now()) / MIN - 0.5);
+		answering();
+		assert.equal(await runNow(id), true);
+		await asked(1);
+		await pause(300);
+		got = [];
+		await later(away);
+		assert.equal(got.length, 1, args);
+		assert.equal((await rowsNow())[0]?.fires, 1);
+		got = [];
+		await cancel(id);
+	}
 });

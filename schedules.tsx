@@ -1,8 +1,9 @@
-// A session's schedules in its area, for people: what comes when, a switch for what repeats, and Cancel.
+// A session's schedules in its area, for people: what comes when, a switch for what repeats, Cancel and Run now.
 import { Button, Switch, Text } from "@earendil-works/elanor-react";
+import { uuidv7 } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, plugin, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { SessionSchedules } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { schedulePlugin } from "./plugin.ts";
@@ -18,7 +19,10 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 	const { t } = useMessages(messages);
 	const hold = useHeld(SessionSchedules, { session }, READ);
 	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
+	const [ran, setRan] = useState<{ id: string; sent: boolean }>();
 	const pressedAt = useRef(Number.NEGATIVE_INFINITY);
+	/** The press of each schedule that got no answer: it may have arrived, so the next one is the same press again. */
+	const unanswered = useRef(new Map<string, string>());
 	const press = (act: () => void) => {
 		const now = performance.now();
 		if (now - pressedAt.current < CALM_MS) return;
@@ -30,6 +34,16 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 	if (hold.kind === "unavailable") return <Text>{t("noAccess")}</Text>;
 	const { schedules, off } = hold.held.data;
 	const { stop } = hold.held.can;
+	const run = async (id: string, { runNow }: NonNullable<typeof stop>) => {
+		setRan(undefined);
+		// Named here, so that the call sends once however often it arrives.
+		const request = { id, press: unanswered.current.get(id) ?? uuidv7() };
+		unanswered.current.set(id, request.press);
+		const answer = await action.run((ctx) => runNow(request, ctx));
+		if (answer.kind !== "done") return;
+		unanswered.current.delete(id);
+		setRan({ id, sent: answer.value.sent });
+	};
 	return (
 		<div className={styles.pane} data-schedules="">
 			<ErrorLine text={action.error} />
@@ -48,6 +62,9 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 										? ""
 										: ` · ${t("fired", row.fires, row.maxIterations ?? null)}`}
 								</span>
+								<output className={styles.when}>
+									{ran?.id === row.id ? t(ran.sent ? "sent" : "notSent") : null}
+								</output>
 							</div>
 							{stop === undefined || (row.every === undefined && row.cron === undefined) ? null : (
 								<Switch.Root
@@ -61,15 +78,30 @@ export function SchedulesView({ session }: Pick<SidePartProps<undefined>, "sessi
 								</Switch.Root>
 							)}
 							{stop === undefined ? null : (
-								<Button
-									aria-label={t("cancelOne", row.prompt.slice(0, 80))}
-									disabled={action.pending}
-									focusableWhenDisabled
-									hierarchy="secondary"
-									onClick={() => press(() => void action.run((ctx) => stop.cancel({ id: row.id }, ctx)))}
-								>
-									{t("cancel")}
-								</Button>
+								<div className={styles.buttons}>
+									<Button
+										aria-label={t("cancelOne", row.prompt.slice(0, 80))}
+										disabled={action.pending}
+										focusableWhenDisabled
+										hierarchy="secondary"
+										onClick={() => press(() => void action.run((ctx) => stop.cancel({ id: row.id }, ctx)))}
+									>
+										{t("cancel")}
+									</Button>
+									<Button
+										aria-label={t("runNowOne", row.prompt.slice(0, 80))}
+										disabled={action.pending}
+										focusableWhenDisabled
+										hierarchy="secondary"
+										// A held Enter clicks again and again.
+										onKeyDown={(event) => {
+											if (event.key === "Enter" && event.repeat) event.preventDefault();
+										}}
+										onClick={() => press(() => void run(row.id, stop))}
+									>
+										{t("runNow")}
+									</Button>
+								</div>
 							)}
 						</li>
 					))}

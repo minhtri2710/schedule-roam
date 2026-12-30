@@ -12,14 +12,17 @@
 
 .row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: flex-start;
+	justify-content: flex-end;
 	gap: var(--semantic-dimension-space-gap-small);
 	padding-block: var(--semantic-dimension-space-padding-small);
 }
 
 .words {
 	display: flex;
-	flex: 1;
+	/* Narrower than this, the controls go below. */
+	flex: 1 1 16rem;
 	flex-direction: column;
 	min-inline-size: 0;
 }
@@ -39,13 +42,18 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
+.buttons {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
 .row > [role="switch"] {
 	min-block-size: var(--semantic-dimension-size-medium);
 }
 
 /* A finger's target. */
 @media (pointer: coarse) {
-	.row > button,
+	.buttons > button,
 	.row > [role="switch"] {
 		min-block-size: 44px;
 	}
