@@ -14,6 +14,9 @@
   the session and was kept whole.
 - Fixed: a `cancelOnMessage` reminder a person already answered stayed listed, counted toward the limit and kept the
   worker running until it came due.
+- Fixed: once a Stop left a delivery waiting, a repeat sent nothing more until the agent ran again for another reason.
+- Fixed: for up to 10 seconds after a run by hand that stood for a planned time had ended, Run now sent nothing and said
+  that the prompt was waiting or running.
 - Fixed: `list` gave an interval such as 100s as `every 1.6666666666666667m`; now `every 1.67m`.
 
 ## [0.1.0]

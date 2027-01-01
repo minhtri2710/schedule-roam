@@ -547,6 +547,48 @@ it("delivers a one-time reminder whose run by hand still waited at its time and 
 	assert.deepEqual(await rowsNow(), []);
 });
 
+it("goes on with a repeat's times after a Stop left one of them waiting", async () => {
+	const id = await make('{ every: "10m", prompt: "tick" }');
+	answering(true);
+	const busy = h.ask("something else", context).catch(() => undefined);
+	await asked(1);
+	answering(true);
+	await passed(11);
+	assert.equal((await rowsNow())[0]?.fires, 1, "sent, and waits for the agent");
+	await stopAgent();
+	await busy;
+	got = [];
+	await later(10);
+	assert.equal(got.length, 1);
+	assert.match(got[0]!, /\] tick/);
+	assert.equal((await rowsNow())[0]?.fires, 2);
+	await cancel(id);
+});
+
+for (const end of ["well", "failed"] as const)
+	it(`runs one by hand again right after the run that stood for its time ended (${end})`, async () => {
+		const id = await make('{ every: "10m", prompt: "tick" }');
+		await later(9.5);
+		answering(true);
+		assert.equal(await runNow(id), true);
+		await asked(1);
+		const finish = end === "failed" ? failing() : answering(true);
+		await passed(1);
+		assert.equal(await runNow(id), false, "it runs");
+		finish();
+		await pause(300);
+		assert.equal((await rowsNow())[0]?.fires, 0, "its timer has not looked yet");
+		got = [];
+		answering();
+		assert.equal(await runNow(id), true);
+		await asked(1);
+		await pause(300);
+		await later(1);
+		assert.equal(got.length, 1, "the planned time makes no turn of its own");
+		assert.equal((await rowsNow())[0]?.fires, 0);
+		await cancel(id);
+	});
+
 it("sends nothing more of one cancelled while its time waits for a run by hand to end", async () => {
 	const id = await make('{ in: "10m", prompt: "remind" }');
 	await later(9.5);

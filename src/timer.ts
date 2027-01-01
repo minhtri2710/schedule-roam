@@ -94,7 +94,7 @@ export const Timer = defineTask<{ id: string }, State, null>({
 				if (schedule.cancelOnMessage && (await personWrote(tx, runtime.conversationId, schedule.after)))
 					return remove();
 				// A delivery still waiting behind a long run: this slot is skipped, so repeats don't pile up.
-				const last = await tx.submissionByRequest(runtime.conversationId, requestOf(schedule));
+				const last = await sentAs(tx, runtime.conversationId, requestOf(schedule));
 				// So is one that a run by hand stands for, once that ended well. Until then the row stays: a run that fails or is
 				// stopped stands for nothing. Without the signal, whose key serves one sleep: a cancelled one ends at the next look.
 				const byHand = off ? undefined : await sentAs(tx, runtime.conversationId, schedule.ran?.request);
@@ -103,7 +103,7 @@ export const Timer = defineTask<{ id: string }, State, null>({
 				if (isByHand && byHand !== "done")
 					return { status: "sleeping", until: now + LOOK_MS, checkpoint: { phase: "fire" } };
 				const next = followingAt(schedule, schedule.nextAt, now);
-				if (!off && last?.status !== "queued" && !isByHand) {
+				if (!off && last !== "queued" && !isByHand) {
 					schedule.fires += 1;
 					const { id, fires, maxIterations, prompt } = schedule;
 					const count = maxIterations === undefined ? "" : ` ${fires}/${maxIterations}`;
@@ -241,7 +241,9 @@ export async function runSchedule(
 	const schedule = (await tx.doc(Schedules, conversation.id)).schedules.find((each) => each.id === id);
 	if (schedule === undefined) return false;
 	const off = (await tx.doc(SwitchedOff, conversation.id)).ids.includes(id);
-	if (!off && schedule.nextAt <= now) return false;
+	// Due, and its timer about to send it; but behind a run by hand the timer only looks now and then whether that ended.
+	const isHeld = schedule.ran !== undefined && isStoodFor(schedule, now);
+	if (!off && schedule.nextAt <= now && !isHeld) return false;
 	for (const last of [requestOf(schedule), schedule.ran?.request]) {
 		const status = await sentAs(tx, conversation.id, last);
 		if (status === "queued" || status === "placed") return false;
